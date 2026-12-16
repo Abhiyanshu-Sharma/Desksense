@@ -1,5 +1,3 @@
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
 import time
 from pathlib import Path
 import cv2
@@ -7,6 +5,7 @@ import mediapipe as mp
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 
+# --- Model Setup ---
 model_path = Path(__file__).parent / "models" / "face_landmarker.task"
 options = vision.FaceLandmarkerOptions(
     base_options=python.BaseOptions(model_asset_path=str(model_path)),
@@ -16,34 +15,59 @@ options = vision.FaceLandmarkerOptions(
 landmarker = vision.FaceLandmarker.create_from_options(options)
 start_time = time.time()
 
-# Uses Windows' built-in clean sans-serif font (or swap in any .ttf path)
-font = ImageFont.truetype("C:/Windows/Fonts/seguisb.ttf", 28)
-
 cap = cv2.VideoCapture(0)
 
-while cap.isOpened():
-    ret, frame = cap.read()
-    if not ret:
-        break
+# Camera access guard
+if not cap.isOpened():
+    print("State: NO_CAMERA")
+    landmarker.close()
+    raise SystemExit(0)
 
-    frame = cv2.flip(frame, 1)
-    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-    timestamp_ms = int((time.time() - start_time) * 1000)
+# State variables
+state = "AT_DESK"
+last_seen_time = time.time()
+AWAY_GRACE_SEC = 3.0
+away_started_at = None
+print(f"State: {state}")
 
-    result = landmarker.detect_for_video(mp_image, timestamp_ms)
-    face_count = len(result.face_landmarks or [])
+try:
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret:
+            break
 
-    pil_img = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-    draw = ImageDraw.Draw(pil_img)
-    draw.text((24, 20), f"Faces: {face_count}", font=font, fill=(140, 220, 150))
-    frame = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
-    
-    cv2.imshow("DeskSense", frame)
+        frame = cv2.flip(frame, 1)
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        timestamp_ms = int((time.time() - start_time) * 1000)
 
-    if cv2.waitKey(1) & 0xFF in (27, ord("q")):
-        break
+        result = landmarker.detect_for_video(mp_image, timestamp_ms)
+        face_count = len(result.face_landmarks or [])
 
-cap.release()
-landmarker.close()
-cv2.destroyAllWindows()
+        now = time.time()
+        prev_state = state
+
+        if face_count >= 1:
+            last_seen_time = now
+            state = "SHOULDER_SURF" if face_count >= 2 else "AT_DESK"
+        elif now - last_seen_time >= AWAY_GRACE_SEC:
+            state = "AWAY"
+
+        if state != prev_state:
+            if state == "AWAY":
+                away_started_at = now
+                print("State: AWAY")
+            elif prev_state == "AWAY" and away_started_at is not None:
+                elapsed = int(now - away_started_at)
+                away_started_at = None
+                print(f"State: {state} (away for {elapsed}s)")
+            else:
+                print(f"State: {state}")
+
+        time.sleep(0.05)
+
+except KeyboardInterrupt:
+    pass
+finally:
+    cap.release()
+    landmarker.close()
