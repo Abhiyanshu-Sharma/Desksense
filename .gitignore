@@ -4,3 +4,4 @@ __pycache__/
 models/*.task
 private/
 .vscode/
+config.json
