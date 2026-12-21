@@ -2,6 +2,7 @@ import time
 from src.config import load_or_ask_config
 from src.context_card import get_active_window_title
 from src.presence import run_presence
+from src.startup import sync_startup
 
 last_window = get_active_window_title()
 
@@ -34,6 +35,7 @@ def run_window_only():
 
 if __name__ == "__main__":
     config = load_or_ask_config()
+    sync_startup(config["run_on_startup"])
     if config["allow_camera"]:
         run_presence(handle_state)
     else:
