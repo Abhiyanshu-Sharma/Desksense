@@ -7,6 +7,13 @@ from src.startup import sync_startup
 last_window = get_active_window_title()
 
 
+def update_window():
+    global last_window
+    current = get_active_window_title()
+    if current:
+        last_window = current
+
+
 def handle_state(state, away_seconds):
     global last_window
 
@@ -15,6 +22,8 @@ def handle_state(state, away_seconds):
     elif state == "AWAY":
         last_window = get_active_window_title()
         print("State: AWAY")
+    elif state == "WAKE_FROM_SLEEP":
+        print(f"Woke up from sleep ({away_seconds}s) | Last active: {last_window}")
     else:
         print(f"State: {state}")
 
@@ -37,6 +46,6 @@ if __name__ == "__main__":
     config = load_or_ask_config()
     sync_startup(config["run_on_startup"])
     if config["allow_camera"]:
-        run_presence(handle_state)
+        run_presence(handle_state, on_tick=update_window)
     else:
         run_window_only()
